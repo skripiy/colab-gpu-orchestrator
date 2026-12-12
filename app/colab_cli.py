@@ -293,9 +293,16 @@ class ColabBackend:
             agent_file.write_text(agent_script_content, encoding="utf-8")
             launcher_file.write_text(
                 "import subprocess, sys, time\n"
-                "proc = subprocess.Popen([sys.executable, '/content/remote_agent.py'], "
-                "stdout=open('/content/remote_agent.log', 'w'), stderr=subprocess.STDOUT, start_new_session=True)\n"
-                "time.sleep(2)\n"
+                "with open('/content/remote_agent.log', 'w') as lf:\n"
+                "    proc = subprocess.Popen(\n"
+                "        [sys.executable, '/content/remote_agent.py'],\n"
+                "        stdin=subprocess.DEVNULL,\n"
+                "        stdout=lf,\n"
+                "        stderr=subprocess.STDOUT,\n"
+                "        close_fds=True,\n"
+                "        start_new_session=True,\n"
+                "    )\n"
+                "time.sleep(1.5)\n"
                 "print('AGENT_PID', proc.pid)\n",
                 encoding="utf-8",
             )

@@ -461,7 +461,8 @@ def run_bootstrap() -> None:
             proc = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
             if proc.returncode != 0:
                 BOOTSTRAP_STATUS = "failed"
-                BOOTSTRAP_ERROR = (proc.stderr or proc.stdout or f"exit code {{proc.returncode}}")[-2000:]
+                combined = ((proc.stdout or "") + "\\n" + (proc.stderr or "")).strip()
+                BOOTSTRAP_ERROR = (combined or f"exit code {{proc.returncode}}")[-2000:]
                 log(f"ERROR: bootstrap_script failed: {{BOOTSTRAP_ERROR}}")
                 return
             log("Profile bootstrap_script completed.")

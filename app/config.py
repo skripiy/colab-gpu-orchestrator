@@ -70,6 +70,9 @@ export OLLAMA_MODELS="${CACHE_ROOT}/ollama_models"
 mkdir -p "${OLLAMA_MODELS}"
 
 if ! command -v ollama >/dev/null 2>&1; then
+  if ! command -v zstd >/dev/null 2>&1; then
+    apt-get update -qq && apt-get install -y -qq zstd pciutils >/dev/null 2>&1 || true
+  fi
   curl -fsSL https://ollama.com/install.sh | sh
 fi
 
