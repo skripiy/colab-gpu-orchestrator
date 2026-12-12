@@ -1,0 +1,30 @@
+# Основной docker-compose.yml для боевого развёртывания на Ubuntu 24.04.
+# Использует network_mode: host, чтобы:
+#  1) Контейнер напрямую видел обратные SSH-туннели (127.0.0.1:<port>), поднятые хостовым sshd (colabtunnel).
+#  2) Любые новые локальные порты GPU-профилей (11434, 8188, 8190, 8195 и кастомные) открывались сразу без пересборки.
+#
+# Для запуска на Windows / macOS Docker Desktop (тест в режиме Simulation) используйте:
+#   docker compose -f docker-compose.bridge.yml up -d --build
+
+services:
+  colab-gpu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: colab-gpu-orchestrator
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 90s
+    environment:
+      - ORCH_PORT=${ORCH_PORT:-8080}
+      - COLAB_ORCH_MODE=${COLAB_ORCH_MODE:-auto}
+      - COLAB_ORCH_DATA_DIR=/app/data
+      - COLAB_CLI_BIN=/usr/local/bin/colab
+    volumes:
+      # SQLite БД, история расходов и Ed25519 ключи Reverse SSH
+      - ./data:/app/data
+      # Постоянное хранилище OAuth-токенов google-colab-cli (сохраняется при перезапусках)
+      - colab_cli_config:/home/appuser/.config
+
+volumes:
+  colab_cli_config:

@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colab GPU Orchestrator — Локальный GPU-шлюз</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>
+          ⚡ Colab GPU Orchestrator
+          <span id="modeBadge" class="badge badge-mock">ЗАГРУЗКА...</span>
+        </h1>
+        <p>Локальный GPU-шлюз по запросу (Auto-Wake Proxy + Reverse SSH + Контроль Compute Units)</p>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnRefreshUsage" onclick="refreshUsage()">↻ Обновить баланс CU</button>
+        <button class="btn-primary" onclick="openProfileModal()">+ Новый GPU-профиль</button>
+      </div>
+    </header>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Остаток Compute Units</div>
+        <div class="kpi-value" id="kpiBalance">— CU</div>
+        <div class="kpi-sub" id="kpiTier">Подписка: проверка...</div>
+        <div class="progress-track">
+          <div class="progress-fill" id="kpiBalanceBar" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Текущая скорость списания</div>
+        <div class="kpi-value" id="kpiBurnRate">0.00 CU/ч</div>
+        <div class="kpi-sub" id="kpiActiveCount">Активных GPU-сессий: 0</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Израсходовано (24ч / 30д)</div>
+        <div class="kpi-value" id="kpiSpent">0.00 / 0.00 CU</div>
+        <div class="kpi-sub" id="kpiBudgetInfo">Резерв: 15 CU | Лимит/сут: 60 CU</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Сторонние («Зомби») сессии</div>
+        <div class="kpi-value" id="kpiZombies">0</div>
+        <div class="kpi-sub" id="kpiZombiesSub">Аккаунт чист, утечек юнитов нет</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="tab-services" onclick="switchTab('tab-services')">🚀 GPU-сервисы и шлюзы</button>
+      <button class="tab-btn" data-tab="tab-jobs" onclick="switchTab('tab-jobs')">⚡ Запуск задач &amp; API интеграция</button>
+      <button class="tab-btn" data-tab="tab-usage" onclick="switchTab('tab-usage')">📊 Баланс, лимиты и история</button>
+      <button class="tab-btn" data-tab="tab-network" onclick="switchTab('tab-network')">🔐 Сеть (Router PAT / SSH) и Логи</button>
+    </nav>
+
+    <!-- TAB 1: GPU Profiles -->
+    <section id="tab-services" class="tab-panel active">
+      <div class="section-header">
+        <h2>Локальные порты-шлюзы к облачным GPU Google Colab</h2>
+        <span style="color: var(--text-muted); font-size: 0.85rem;">
+          Любой запрос ваших приложений на локальный порт автоматически будит нужный GPU и гасит его после простоя
+        </span>
+      </div>
+      <div id="profilesGrid" class="profiles-grid"></div>
+    </section>
+
+    <!-- TAB 2: Ad-hoc Job Runner & Integration Docs -->
+    <section id="tab-jobs" class="tab-panel">
+      <div class="two-col">
+        <div class="panel-card">
+          <div class="section-header">
+            <h2>Быстрый прогон Python / CUDA скрипта на GPU</h2>
+            <div style="display:flex; gap:6px;">
+              <button class="btn-sm" onclick="loadJobTemplate('cuda')">Шаблон: Тест CUDA</button>
+              <button class="btn-sm" onclick="loadJobTemplate('montecarlo')">Шаблон: Монте-Карло</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <div>
+              <label>Целевой GPU в Colab</label>
+              <select id="jobGpuType">
+                <option value="T4">NVIDIA T4 (16 GB — ~1.96 CU/ч)</option>
+                <option value="L4" selected>NVIDIA L4 (24 GB — ~4.82 CU/ч)</option>
+                <option value="A100">NVIDIA A100 (40/80 GB — ~11.8 CU/ч)</option>
+                <option value="H100">NVIDIA H100 (80 GB — ~26.5 CU/ч)</option>
+              </select>
+            </div>
+          </div>
+          <label>Python-код (исполняется на удалённом GPU и автоматически тушит ВМ, если воркер не прогрет)</label>
+          <textarea id="jobScriptCode" rows="11"></textarea>
+          <button id="btnRunJob" class="btn-primary" onclick="submitJob()">▶ Выполнить на Colab GPU</button>
+
+          <div id="jobResultBox" style="margin-top:14px; display:none;">
+            <label>Результат выполнения:</label>
+            <pre class="code-block" id="jobResultPre"></pre>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h2>Как подключать другие ваши приложения</h2>
+          <p style="color:var(--text-muted); font-size:0.86rem;">
+            Вашим сервисам на Ubuntu или в домашней сети не нужно знать про Colab и SSH. Доступны 2 режима:
+          </p>
+
+          <label>1. Прозрачный Auto-Wake порт (Ollama / ComfyUI / Blender / HTTP)</label>
+          <pre class="code-block" id="snippetAutoWake"></pre>
+
+          <label>2. Явное пробуждение GPU через REST API оркестратора</label>
+          <pre class="code-block" id="snippetEnsureApi"></pre>
+
+          <label>3. Отправка пакетного Python-расчёта по HTTP</label>
+          <pre class="code-block" id="snippetBatchJob"></pre>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h2>Последние пакетные задачи</h2>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>GPU</th>
+              <th>Статус</th>
+              <th>Код возврата</th>
+              <th>Расход (оценка)</th>
+              <th>Время</th>
+            </tr>
+          </thead>
+          <tbody id="jobsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: Usage, Budget Guards & History -->
+    <section id="tab-usage" class="tab-panel">
+      <div class="two-col">
+        <div class="panel-card">
+          <h2>Бюджетные предохранители (Защита баланса Google)</h2>
+          <div class="form-row">
+            <div>
+              <label>Неснижаемый резерв остатка (CU)</label>
+              <input type="number" step="0.5" id="setMinReserve" />
+            </div>
+            <div>
+              <label>Суточный лимит расхода (CU за 24ч)</label>
+              <input type="number" step="1" id="setMaxDaily" />
+            </div>
+            <div>
+              <label>Интервал проверки `colab usage` (сек)</label>
+              <input type="number" step="10" id="setPollInterval" />
+            </div>
+          </div>
+          <div class="checkbox-row">
+            <input type="checkbox" id="setAutoKillZombies" />
+            <label for="setAutoKillZombies">Автоматически гасить чужие/забытые («зомби») сессии Colab на аккаунте</label>
+          </div>
+          <button class="btn-primary" onclick="saveBudgetSettings()">💾 Сохранить лимиты</button>
+
+          <hr style="border:none; border-top:1px solid var(--border); margin:18px 0;" />
+          <h3 style="font-size:0.96rem; margin:0 0 8px;">Калибровка тестового баланса (для режима Simulation)</h3>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <input type="number" step="10" id="mockBalanceInput" value="200" style="margin:0; max-width:160px;" />
+            <button onclick="applyMockBalance()">Установить mock-баланс CU</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h2>Сырой вывод `colab usage` и активные зомби-сессии</h2>
+          <pre class="code-block" id="rawUsagePre">Нет данных</pre>
+          <div id="zombieListContainer"></div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h2>История GPU-сессий</h2>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Сессия Colab</th>
+              <th>Профиль</th>
+              <th>GPU</th>
+              <th>Режим</th>
+              <th>Статус / Причина гашения</th>
+              <th>Запросов</th>
+              <th>Потрачено CU</th>
+            </tr>
+          </thead>
+          <tbody id="sessionsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: Network (Router PAT + SSH) & Logs -->
+    <section id="tab-network" class="tab-panel">
+      <div class="two-col">
+        <div class="panel-card">
+          <h2>Настройка Reverse SSH через белый IP роутера (PAT → Ubuntu 24)</h2>
+          <div class="form-row">
+            <div>
+              <label>Режим исполнения оркестратора</label>
+              <select id="setExecMode">
+                <option value="auto">Auto (LIVE на Linux с colab-cli, иначе Simulation)</option>
+                <option value="live">LIVE (реальный Google Colab CLI)</option>
+                <option value="mock">SIMULATION (локальный тест без траты CU)</option>
+              </select>
+            </div>
+            <div>
+              <label>Путь к бинарнику Colab CLI</label>
+              <input type="text" id="setColabBin" placeholder="colab" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div>
+              <label>Белый IP или DDNS вашего роутера (`public_ssh_host`)</label>
+              <input type="text" id="setPublicHost" placeholder="например: 203.0.113.10 или home.example.com" />
+            </div>
+            <div>
+              <label>Внешний PAT-порт на роутере (→ Ubuntu :22)</label>
+              <input type="number" id="setPublicPort" placeholder="2222" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div>
+              <label>Изолированный SSH-юзер на Ubuntu</label>
+              <input type="text" id="setSshUser" placeholder="colabtunnel" />
+            </div>
+            <div>
+              <label>Dead-Man таймер самогашения в Colab (сек)</label>
+              <input type="number" id="setDeadmanSec" placeholder="300" />
+            </div>
+            <div>
+              <label>Папка кэша на Google Drive</label>
+              <input type="text" id="setGdriveDir" placeholder="colab-gpu-cache" />
+            </div>
+          </div>
+
+          <label>Опциональный API-токен для защиты REST API (`X-API-Key`)</label>
+          <input type="password" id="setApiToken" placeholder="Оставьте пустым для доверенной домашней локалки" />
+
+          <label>Опциональный `rclone.conf` (для скачивания моделей из ПРИВАТНЫХ папок Google Drive без публичных ссылок)</label>
+          <textarea id="setRcloneConfig" rows="4" placeholder="[gdrive]&#10;type = drive&#10;token = {...}"></textarea>
+
+          <button class="btn-primary" onclick="saveNetworkSettings()">💾 Сохранить сетевые настройки</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-header">
+            <h2>Ключ туннеля для `~colabtunnel/.ssh/authorized_keys`</h2>
+            <button class="btn-sm btn-danger" onclick="rotateSshKey()">↻ Перевыпустить ключ</button>
+          </div>
+          <p style="color:var(--text-muted); font-size:0.84rem; margin-top:0;">
+            Ключ жёстко ограничен флагами OpenSSH <code>restrict,port-forwarding,permitlisten="127.0.0.1:*"</code>:
+            виртуалка Colab физически не может получить shell на вашем Ubuntu-сервере — только пробросить обратный порт на loopback.
+          </p>
+          <pre class="code-block" id="sshAuthKeyPre">Загрузка...</pre>
+          <button class="btn-sm" onclick="copyText(document.getElementById('sshAuthKeyPre').textContent)">📋 Скопировать строку authorized_keys</button>
+
+          <p style="color:var(--text-muted); font-size:0.83rem; margin-top:14px;">
+            На вашем роутере настройте одно правило <b>PAT / Port Forwarding</b>:<br/>
+            <code>WAN TCP :<span id="patPortHint">2222</span> ──► LAN IP Ubuntu 24 :22</code><br/>
+            На самой Ubuntu 24 скрипт <code>sudo bash deploy/install_ubuntu24.sh</code> создаст пользователя <code>colabtunnel</code> и пропишет этот ключ автоматически.
+          </p>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h2>Системный журнал оркестратора</h2>
+        <div id="eventLogsBox" class="log-feed"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Profile Create/Edit Modal -->
+  <div id="profileModalBackdrop" class="modal-backdrop">
+    <div class="modal">
+      <div class="section-header">
+        <h2 id="modalTitle">Настройка GPU-профиля</h2>
+        <button class="btn-sm" onclick="closeProfileModal()">✕ Закрыть</button>
+      </div>
+
+      <div class="form-row">
+        <div>
+          <label>ID профиля (латиница, без пробелов)</label>
+          <input type="text" id="pfId" placeholder="my-vllm-service" />
+        </div>
+        <div>
+          <label>Название сервиса</label>
+          <input type="text" id="pfName" placeholder="vLLM OpenAI Server" />
+        </div>
+      </div>
+
+      <label>Описание</label>
+      <input type="text" id="pfDesc" placeholder="Краткое описание назначения профиля" />
+
+      <div class="form-row">
+        <div>
+          <label>Цепочка GPU через запятую (Fallback)</label>
+          <input type="text" id="pfGpuChain" value="L4, T4" />
+        </div>
+        <div>
+          <label>Локальный порт на Ubuntu (0 = без прокси)</label>
+          <input type="number" id="pfLocalPort" value="8200" />
+        </div>
+        <div>
+          <label>Порт сервиса внутри Colab</label>
+          <input type="number" id="pfRemotePort" value="8200" />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div>
+          <label>Таймаут автогашения без трафика (Idle TTL, сек)</label>
+          <input type="number" id="pfIdleTtl" value="300" />
+        </div>
+        <div>
+          <label>Макс. длительность сессии (сек)</label>
+          <input type="number" id="pfMaxRuntime" value="7200" />
+        </div>
+      </div>
+
+      <div style="display:flex; gap:20px; flex-wrap:wrap;">
+        <div class="checkbox-row">
+          <input type="checkbox" id="pfHighMem" />
+          <label for="pfHighMem">Запрашивать High-RAM (`--high-mem`)</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="pfAutoWake" checked />
+          <label for="pfAutoWake">Auto-Wake (будить GPU при входящем запросе)</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="pfGdriveCache" checked />
+          <label for="pfGdriveCache">Использовать быстрый кэш Google Drive</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="pfArchiveEnv" />
+          <label for="pfArchiveEnv">Архивировать `/content/workspace_persist` перед выключением</label>
+        </div>
+      </div>
+
+      <label>Подпапки кэша на Google Drive (через запятую)</label>
+      <input type="text" id="pfCacheSubdirs" placeholder="models, pip_cache, output" />
+
+      <label>Скрипт развёртывания в Colab (`bootstrap_script`, доступна переменная `$CACHE_ROOT`)</label>
+      <textarea id="pfBootstrap" rows="7"></textarea>
+
+      <label>Скрипт сохранения перед гашением (`pre_stop_script`)</label>
+      <textarea id="pfPreStop" rows="3"></textarea>
+
+      <div style="display:flex; justify-content:space-between; gap:10px; margin-top:8px;">
+        <button id="btnDeleteProfile" class="btn-danger" onclick="deleteCurrentProfile()" style="display:none;">🗑 Удалить профиль</button>
+        <div style="margin-left:auto; display:flex; gap:10px;">
+          <button onclick="closeProfileModal()">Отмена</button>
+          <button class="btn-primary" onclick="saveProfileModal()">💾 Сохранить профиль</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Drive Models Modal -->
+  <div id="gdriveModalBackdrop" class="modal-backdrop">
+    <div class="modal">
+      <div class="section-header">
+        <h2 id="gdriveModalTitle">📦 Модели Google Drive</h2>
+        <button class="btn-sm" onclick="closeGdriveModal()">✕ Закрыть</button>
+      </div>
+      <p style="color:var(--text-muted);font-size:0.84rem;margin-top:0;">
+        Указанные файлы и папки автоматически скачиваются с Google Drive при старте GPU (с пропуском, если уже есть в кэше) или по кнопке ниже прямо в работающую сессию.
+      </p>
+
+      <div id="gdriveModelsList" style="margin-bottom:14px;"></div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 12px;background:#0d1322;border:1px solid var(--border);border-radius:8px;">
+        <div class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="gdSyncAutoWake" />
+          <label for="gdSyncAutoWake">Разбудить GPU, если он сейчас спит</label>
+        </div>
+        <button id="btnSyncAllGdrive" class="btn-success btn-sm" onclick="syncAllGdriveModels()">⬇ Скачать все модели в GPU сейчас</button>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
+      <h3 style="font-size:0.95rem;margin:0 0 10px;">Добавить модель / папку с Google Drive</h3>
+
+      <div class="form-row">
+        <div>
+          <label>Имя модели (метка)</label>
+          <input type="text" id="gdName" placeholder="flux1-schnell" />
+        </div>
+        <div>
+          <label>Тип источника</label>
+          <select id="gdSourceType">
+            <option value="auto">Автоопределение (ссылка / ID / rclone)</option>
+            <option value="file">Файл Google Drive (gdown)</option>
+            <option value="folder">Папка Google Drive (gdown --folder)</option>
+            <option value="rclone">Приватный GDrive через rclone (gdrive:path)</option>
+            <option value="mydrive">Смонтированный MyDrive (/content/drive/MyDrive/...)</option>
+          </select>
+        </div>
+      </div>
+
+      <label>Ссылка Google Drive, File ID или путь rclone (например <code>https://drive.google.com/file/d/...</code> или <code>gdrive:Models/flux.safetensors</code>)</label>
+      <input type="text" id="gdSource" placeholder="https://drive.google.com/file/d/1ABC.../view?usp=sharing" />
+
+      <label>Куда сохранить внутри Colab (относительно <code>$CACHE_ROOT</code> или абсолютный путь <code>/...</code>)</label>
+      <input type="text" id="gdTargetPath" placeholder="models/checkpoints/flux1-schnell.safetensors" />
+
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px;">
+        <div class="checkbox-row">
+          <input type="checkbox" id="gdExtract" />
+          <label for="gdExtract">Распаковать архив (.zip / .tar.gz / .tar.zst)</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="gdDownloadNow" />
+          <label for="gdDownloadNow">Скачать сразу в активный GPU после добавления</label>
+        </div>
+      </div>
+
+      <button class="btn-primary" onclick="addGdriveModel()">➕ Добавить модель GDrive</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# Альтернативный Compose-файл с bridge-сетью для локального тестирования на Windows / macOS Docker Desktop.
+# Запуск: docker compose -f docker-compose.bridge.yml up -d --build
+
+services:
+  colab-gpu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: colab-gpu-orchestrator
+    restart: unless-stopped
+    stop_grace_period: 90s
+    environment:
+      - ORCH_PORT=8080
+      - COLAB_ORCH_MODE=mock
+      - COLAB_ORCH_DATA_DIR=/app/data
+    ports:
+      - "8080:8080"   # Веб-панель и REST API
+      - "11434:11434" # Ollama LLM Auto-Wake шлюз
+      - "8188:8188"   # ComfyUI Studio Auto-Wake шлюз
+      - "8190:8190"   # Blender Cycles OptiX Auto-Wake шлюз
+      - "8195:8195"   # PyTorch / CUDA Compute Auto-Wake шлюз
+    volumes:
+      - ./data:/app/data
+      - colab_cli_config:/home/appuser/.config
+
+volumes:
+  colab_cli_config:

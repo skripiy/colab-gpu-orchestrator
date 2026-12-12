@@ -1,0 +1,23 @@
+# Production Compose для автодеплоя готового образа из GitHub Container Registry (GHCR)
+# на Ubuntu 24.04 без локальной пересборки на мини-сервере.
+# Запуск вручную:
+#   COLAB_GPU_IMAGE=ghcr.io/skripiy/colab-gpu-orchestrator:latest docker compose -f docker-compose.prod.yml up -d
+
+services:
+  colab-gpu:
+    image: ${COLAB_GPU_IMAGE:-ghcr.io/skripiy/colab-gpu-orchestrator:latest}
+    container_name: colab-gpu-orchestrator
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 90s
+    environment:
+      - ORCH_PORT=${ORCH_PORT:-8080}
+      - COLAB_ORCH_MODE=${COLAB_ORCH_MODE:-auto}
+      - COLAB_ORCH_DATA_DIR=/app/data
+      - COLAB_CLI_BIN=/usr/local/bin/colab
+    volumes:
+      - ./data:/app/data
+      - colab_cli_config:/home/appuser/.config
+
+volumes:
+  colab_cli_config:
