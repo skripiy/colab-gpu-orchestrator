@@ -158,10 +158,12 @@ class AutoWakeProxyManager:
         payload = json.dumps(body_obj).encode("utf-8")
         try:
             writer.write(
-                f"HTTP/1.1 {status_code} {reason}\r\n"
-                f"Content-Type: application/json\r\n"
-                f"Content-Length: {len(payload)}\r\n"
-                f"Connection: close\r\n\r\n".encode("ascii")
+                (
+                    f"HTTP/1.1 {status_code} {reason}\r\n"
+                    "Content-Type: application/json\r\n"
+                    f"Content-Length: {len(payload)}\r\n"
+                    "Connection: close\r\n\r\n"
+                ).encode("ascii")
                 + payload
             )
             await writer.drain()

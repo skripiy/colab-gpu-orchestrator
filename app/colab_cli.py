@@ -215,7 +215,7 @@ class ColabBackend:
             self._tick_mock_billing()
             rate = sum(DEFAULT_GPU_BURN_RATES.get(s.gpu_type, 2.0) for s in self._mock_sessions.values())
             raw = (
-                f"[SIMULATION] Plan: Google AI Pro (Simulated)\n"
+                "[SIMULATION] Plan: Google AI Pro (Simulated)\n"
                 f"Compute units remaining: {self._mock_balance_cu:.2f} CU\n"
                 f"Current burn rate: {rate:.2f} CU/hr ({len(self._mock_sessions)} active sessions)"
             )

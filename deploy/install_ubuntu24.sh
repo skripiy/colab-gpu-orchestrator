@@ -9,7 +9,7 @@ fi
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_USER="${SUDO_USER:-root}"
-RUN_HOME="$(eval echo "~${RUN_USER}")"
+RUN_HOME="$(getent passwd "${RUN_USER}" | cut -d: -f6)"
 PORT="${ORCH_PORT:-8080}"
 
 echo "=== [1/5] Установка системных пакетов Ubuntu 24.04 ==="

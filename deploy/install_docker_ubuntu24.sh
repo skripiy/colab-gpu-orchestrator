@@ -23,7 +23,7 @@ cd "${APP_DIR}"
 docker compose up -d --build
 
 echo "=== [2/3] Ожидание старта контейнера и извлечение SSH-ключа туннеля ==="
-for i in $(seq 1 20); do
+for _ in $(seq 1 20); do
   if docker compose exec -T colab-gpu python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${PORT}/api/v1/health', timeout=2)" >/dev/null 2>&1; then
     break
   fi
