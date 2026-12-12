@@ -347,7 +347,7 @@ class GPUOrchestrator:
                 if ctrl_ok:
                     # Verify service port inside Colab is accepting connections over reverse tunnel
                     try:
-                        reader, writer = await asyncio.wait_for(
+                        _, writer = await asyncio.wait_for(
                             asyncio.open_connection("127.0.0.1", session.internal_service_tunnel_port),
                             timeout=2.0,
                         )

@@ -33,7 +33,7 @@ jobs:
         run: ruff check app tests
 
       - name: Run Pytest suite
-        run: pytest -v
+        run: python -m pytest -v
 
       - name: Validate Ubuntu bash scripts (bash -n & shellcheck)
         run: |
