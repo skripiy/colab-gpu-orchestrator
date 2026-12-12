@@ -8,7 +8,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     COLAB_ORCH_DATA_DIR=/app/data \
     COLAB_ORCH_MODE=auto \
     COLAB_CLI_BIN=/usr/local/bin/colab \
-    ORCH_PORT=8080
+    ORCH_PORT=8080 \
+    PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring \
+    XDG_DATA_HOME=/home/appuser/.config/xdg_data
 
 # Системные утилиты (curl/git/ssh для google-colab-cli и диагностики)
 RUN apt-get update -qq \
@@ -26,9 +28,9 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r /app/requirements.txt
 
-# Устанавливаем uv и официальный google-colab-cli (доступен глобально в /usr/local/bin/colab)
+# Устанавливаем uv и официальный google-colab-cli с файловым keyring-бэкендом (для headless Docker)
 RUN pip install --no-cache-dir uv \
-    && su - appuser -c "uv tool install google-colab-cli" \
+    && su - appuser -c "uv tool install --with keyrings.alt google-colab-cli" \
     && ln -sf /home/appuser/.local/bin/colab /usr/local/bin/colab
 
 # Копируем исходный код и веб-интерфейс

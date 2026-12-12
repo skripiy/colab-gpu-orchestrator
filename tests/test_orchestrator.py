@@ -36,6 +36,12 @@ def test_parse_colab_usage_variants() -> None:
     assert info3.balance_cu == 0.0
     assert info3.burn_rate_cu_per_hr == 0.0
 
+    # Real google-colab-cli output format
+    real_cli_out = "Current balance: 599.27 compute units\nUsage rate: 0.00/hr\nActive assignments: 0\n"
+    info4 = parse_colab_usage_output(real_cli_out)
+    assert info4.balance_cu == pytest.approx(599.27)
+    assert info4.burn_rate_cu_per_hr == pytest.approx(0.0)
+
 
 def test_parse_colab_sessions_output() -> None:
     raw = """
